@@ -142,4 +142,16 @@ private[gha] object DependenciesJob {
       javas = List(java),
       oses = oses
     )
+
+  def addTo(
+      jobs: Seq[WorkflowJob],
+      dependenciesJob: List[String] => WorkflowJob): Seq[WorkflowJob] = {
+    val consumers = jobs.filter(_.steps.exists(_.id.contains(DownloadStepId)))
+    if (consumers.isEmpty) jobs
+    else
+      dependenciesJob(consumers.flatMap(_.oses).distinct.toList) +:
+        jobs.map { job =>
+          if (consumers.contains(job)) job.withNeeds(job.needs :+ JobId) else job
+        }
+  }
 }

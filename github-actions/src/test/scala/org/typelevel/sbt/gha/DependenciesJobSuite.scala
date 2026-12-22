@@ -168,4 +168,65 @@ class DependenciesJobSuite extends munit.FunSuite {
     assertEquals(j.scalas, Nil)
     assertEquals(j.sbtStepPreamble, Nil)
   }
+
+  private def consumer(id: String, oses: List[String]): WorkflowJob =
+    WorkflowJob(
+      id,
+      id,
+      WorkflowStep.CheckoutFull :: DependenciesJob.consumerSteps(patterns),
+      oses = oses)
+
+  private def validate(oses: List[String]): WorkflowJob =
+    WorkflowJob(
+      "validate-steward",
+      "Validate Steward",
+      List(WorkflowStep.CheckoutFull),
+      oses = oses)
+
+  private def dependenciesJob(oses: List[String]): WorkflowJob =
+    WorkflowJob(DependenciesJob.JobId, "Resolve Dependencies", Nil, oses = oses)
+
+  private def addTo(jobs: WorkflowJob*): Seq[WorkflowJob] =
+    DependenciesJob.addTo(jobs, dependenciesJob)
+
+  test("consumers wait for the dependency job; other jobs don't") {
+    val build = consumer("build", List("ubuntu-22.04"))
+    val result = addTo(build, validate(List("ubuntu-22.04")))
+    assertEquals(
+      result.map(job => (job.id, job.needs)),
+      List(("dependencies", Nil), ("build", List("dependencies")), ("validate-steward", Nil))
+    )
+  }
+
+  test("consumers keep the needs they already had") {
+    val build = consumer("build", List("ubuntu-22.04")).withNeeds(List("other"))
+    assertEquals(addTo(build).last.needs, List("other", "dependencies"))
+  }
+
+  test("the dependency job covers every OS a consumer runs on, once each, in order") {
+    val result = addTo(
+      consumer("build", List("ubuntu-22.04", "windows-2022")),
+      consumer("test", List("ubuntu-22.04")),
+      consumer("custom", List("macos-14"))
+    )
+    assertEquals(result.head.oses, List("ubuntu-22.04", "windows-2022", "macos-14"))
+  }
+
+  test("a job that doesn't set up sbt adds no OS") {
+    val result = addTo(
+      consumer("build", List("ubuntu-22.04")),
+      validate(List("ubuntu-24.04-arm"))
+    )
+    assertEquals(result.head.oses, List("ubuntu-22.04"))
+  }
+
+  test("no consumers means no dependency job") {
+    val jobs = List(validate(List("ubuntu-22.04")))
+    assertEquals(DependenciesJob.addTo(jobs, dependenciesJob), jobs)
+  }
+
+  test("the dependency job comes first") {
+    val build = consumer("build", List("ubuntu-22.04"))
+    assertEquals(addTo(build).map(_.id), List("dependencies", "build"))
+  }
 }
