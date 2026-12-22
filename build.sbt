@@ -158,6 +158,7 @@ lazy val githubActions = project
   .enablePlugins(SbtPlugin)
   .settings(
     name := "sbt-typelevel-github-actions",
+    libraryDependencies += "org.scalameta" %% "munit" % MunitVersion % Test,
     mimaBinaryIssueFilters ++= Seq(
       ProblemFilters.exclude[DirectMissingMethodProblem]("org.typelevel.sbt.gha.*#Impl.*"),
       ProblemFilters.exclude[DirectMissingMethodProblem]("org.typelevel.sbt.gha.*#*#Impl.*"),
