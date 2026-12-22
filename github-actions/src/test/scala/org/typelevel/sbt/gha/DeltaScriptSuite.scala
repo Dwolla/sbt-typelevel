@@ -34,7 +34,8 @@ class DeltaScriptSuite extends munit.FunSuite {
 
   private val scratch: FunFixture[Scratch] = FunFixture[Scratch](
     setup = _ => Scratch(tempDir(), tempDir(), tempDir()),
-    teardown = scratch => List(scratch.home, scratch.consumerHome, scratch.runnerTemp).foreach(removeTree)
+    teardown = scratch =>
+      List(scratch.home, scratch.consumerHome, scratch.runnerTemp).foreach(removeTree)
   )
 
   private def tempDir(): Path = Files.createTempDirectory("delta-script")
@@ -48,13 +49,17 @@ class DeltaScriptSuite extends munit.FunSuite {
     loop(dir.toFile)
   }
 
-  private def run(commands: List[String], home: Path, runnerTemp: Path): Int =
-    Process(
+  private def run(commands: List[String], home: Path, runnerTemp: Path): Unit = {
+    val output = new StringBuffer
+    val exitCode = Process(
       Seq(bash, "-eo", "pipefail", "-c", commands.mkString("\n")),
       home.toFile,
       "HOME" -> home.toString,
       "RUNNER_TEMP" -> runnerTemp.toString
-    ).!(ProcessLogger(_ => (), _ => ()))
+    ).!(ProcessLogger(line => { output.append(line).append('\n'); () }))
+    if (exitCode != 0)
+      fail(s"bash exited with $exitCode running:\n${commands.mkString("\n")}\noutput:\n$output")
+  }
 
   private def write(home: Path, relative: String, contents: String): Unit = {
     val file = home.resolve(relative)
@@ -71,23 +76,23 @@ class DeltaScriptSuite extends munit.FunSuite {
   scratch.test("a file created between the listings is packaged, and unpacking restores it") {
     s =>
       write(s.home, ".cache/coursier/a.jar", "a")
-      assertEquals(run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp), 0)
+      run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp)
       write(s.home, ".cache/coursier/b.jar", "b")
       write(s.home, ".sbt/boot/c.jar", "c")
-      assertEquals(run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp), 0)
-      assertEquals(run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp), 0)
+      run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp)
+      run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp)
       assertEquals(read(s.consumerHome, ".cache/coursier/b.jar"), Some("b"))
       assertEquals(read(s.consumerHome, ".sbt/boot/c.jar"), Some("c"))
       assertEquals(read(s.consumerHome, ".cache/coursier/a.jar"), None)
   }
 
   scratch.test("lock files and ivydata properties are never packaged") { s =>
-    assertEquals(run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp), 0)
+    run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp)
     write(s.home, ".sbt/boot/sbt.boot.lock", "lock")
     write(s.home, ".ivy2/cache/x/ivydata-1.properties", "ivy")
     write(s.home, ".ivy2/cache/x/kept.jar", "kept")
-    assertEquals(run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp), 0)
-    assertEquals(run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp), 0)
+    run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp)
+    run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp)
     assertEquals(read(s.consumerHome, ".sbt/boot/sbt.boot.lock"), None)
     assertEquals(read(s.consumerHome, ".ivy2/cache/x/ivydata-1.properties"), None)
     assertEquals(read(s.consumerHome, ".ivy2/cache/x/kept.jar"), Some("kept"))
@@ -95,10 +100,10 @@ class DeltaScriptSuite extends munit.FunSuite {
 
   scratch.test("nothing new means an empty archive that unpacks cleanly") { s =>
     write(s.home, ".cache/coursier/a.jar", "a")
-    assertEquals(run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp), 0)
-    assertEquals(run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp), 0)
+    run(DependenciesJob.listFilesBeforeResolving, s.home, s.runnerTemp)
+    run(DependenciesJob.packageResolvedFiles, s.home, s.runnerTemp)
     assertEquals(read(s.runnerTemp, "sbt-dependencies-files"), Some(""))
-    assertEquals(run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp), 0)
+    run(DependenciesJob.unpackResolvedFiles, s.consumerHome, s.runnerTemp)
     assertEquals(read(s.consumerHome, ".cache/coursier/a.jar"), None)
   }
 }
