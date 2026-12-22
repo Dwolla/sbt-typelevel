@@ -71,4 +71,101 @@ class DependenciesJobSuite extends munit.FunSuite {
       case other => fail(s"expected a Use step, got $other")
     }
   }
+
+  private val upload: WorkflowStep = WorkflowStep.Use(
+    UseRef.Public("actions", "upload-artifact", "v5"),
+    name = Some("Upload resolved dependencies"),
+    params = Map(
+      "name" -> s"sbt-dependencies-$${{ matrix.os }}",
+      "path" -> s"$${{ runner.temp }}/sbt-dependencies.tar",
+      "retention-days" -> "1"
+    )
+  )
+
+  private def job(resolveSteps: List[WorkflowStep]): WorkflowJob =
+    DependenciesJob.job(
+      List(WorkflowStep.CheckoutFull),
+      patterns,
+      resolveSteps,
+      List("ubuntu-22.04", "windows-latest"),
+      JavaSpec.temurin("17")
+    )
+
+  test(
+    "the job restores, lists, resolves on a miss, saves, packages, and uploads, in that order") {
+    val resolve = WorkflowStep.Sbt(List("+update"), name = Some("Resolve"), preamble = false)
+    assertEquals(
+      job(List(resolve)).steps.map(step => (step.name, step.id)),
+      List(
+        (Some("Checkout current branch (full)"), None),
+        (Some("Restore sbt dependencies"), Some("sbt-dependency-cache")),
+        (Some("List cached files"), None),
+        (Some("Resolve"), None),
+        (Some("Save sbt dependencies"), None),
+        (Some("Package resolved dependencies"), None),
+        (Some("Upload resolved dependencies"), None)
+      )
+    )
+  }
+
+  test("resolve steps run only on a cache miss and keep their own conditions") {
+    val unconditional = WorkflowStep.Run(List("a"), name = Some("a"))
+    val conditional =
+      WorkflowStep.Run(List("b"), name = Some("b"), cond = Some("matrix.java == 'x'"))
+    val resolved = job(List(unconditional, conditional)).steps.collect {
+      case step if step.name.exists(Set("a", "b")) => step.cond
+    }
+    assertEquals(
+      resolved,
+      List(
+        Some(DependenciesJob.CacheMissed),
+        Some(s"${DependenciesJob.CacheMissed} && (matrix.java == 'x')")
+      )
+    )
+  }
+
+  test("the job packages the delta and uploads this OS's archive") {
+    val steps = job(Nil).steps
+    def commandsOf(stepName: String): Option[List[String]] =
+      steps.collectFirst {
+        case run: WorkflowStep.Run if run.name.contains(stepName) => run.commands
+      }
+    assertEquals(
+      commandsOf("List cached files"),
+      Some(DependenciesJob.listFilesBeforeResolving))
+    assertEquals(
+      commandsOf("Package resolved dependencies"),
+      Some(DependenciesJob.packageResolvedFiles)
+    )
+    assertEquals(steps.last, upload)
+  }
+
+  test("consumers restore, download this OS's artifact, then unpack") {
+    assertEquals(
+      DependenciesJob.consumerSteps(patterns),
+      List(
+        DependenciesJob.restoreCache(patterns),
+        WorkflowStep.Use(
+          UseRef.Public("actions", "download-artifact", "v6"),
+          id = Some("download-sbt-dependencies"),
+          params = Map(
+            "name" -> s"sbt-dependencies-$${{ matrix.os }}",
+            "path" -> s"$${{ runner.temp }}"
+          )
+        ),
+        WorkflowStep
+          .Run(DependenciesJob.unpackResolvedFiles, name = Some("Unpack resolved dependencies"))
+      )
+    )
+  }
+
+  test("the job has one leg per OS, the first Java, no Scala axis, and no preamble") {
+    val j = job(Nil)
+    assertEquals(j.id, "dependencies")
+    assertEquals(j.name, "Resolve Dependencies")
+    assertEquals(j.oses, List("ubuntu-22.04", "windows-latest"))
+    assertEquals(j.javas, List(JavaSpec.temurin("17")))
+    assertEquals(j.scalas, Nil)
+    assertEquals(j.sbtStepPreamble, Nil)
+  }
 }

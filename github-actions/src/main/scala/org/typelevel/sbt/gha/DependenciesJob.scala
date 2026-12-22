@@ -68,4 +68,78 @@ private[gha] object DependenciesJob {
         "key" -> cacheKey(dependencyPatterns)
       )
     )
+
+  private val Directories: String = CacheDirectories.mkString(" ")
+
+  private val ListFiles: String =
+    s"find $Directories \\( -type f -o -type l \\) ! -name '*.lock' ! -name 'ivydata-*.properties' | LC_ALL=C sort"
+
+  val listFilesBeforeResolving: List[String] =
+    List(
+      "cd \"$HOME\"",
+      s"mkdir -p $Directories",
+      s"""$ListFiles > "$$RUNNER_TEMP/sbt-dependencies-before""""
+    )
+
+  val packageResolvedFiles: List[String] =
+    List(
+      "cd \"$HOME\"",
+      s"""$ListFiles > "$$RUNNER_TEMP/sbt-dependencies-after"""",
+      """LC_ALL=C comm -13 "$RUNNER_TEMP/sbt-dependencies-before" "$RUNNER_TEMP/sbt-dependencies-after" > "$RUNNER_TEMP/sbt-dependencies-files"""",
+      """tar -cf - -T "$RUNNER_TEMP/sbt-dependencies-files" > "$RUNNER_TEMP/sbt-dependencies.tar"""",
+      """echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files") files resolved by this job""""
+    )
+
+  val unpackResolvedFiles: List[String] =
+    List("""tar -xf - -C "$HOME" < "$RUNNER_TEMP/sbt-dependencies.tar"""")
+
+  private val ArtifactName = s"sbt-dependencies-$${{ matrix.os }}"
+
+  def consumerSteps(dependencyPatterns: Seq[String]): List[WorkflowStep] =
+    List(
+      restoreCache(dependencyPatterns),
+      WorkflowStep.Use(
+        UseRef.Public("actions", "download-artifact", "v6"),
+        id = Some(DownloadStepId),
+        params = Map("name" -> ArtifactName, "path" -> s"$${{ runner.temp }}")
+      ),
+      WorkflowStep.Run(unpackResolvedFiles, name = Some("Unpack resolved dependencies"))
+    )
+
+  def job(
+      toolSetup: List[WorkflowStep],
+      dependencyPatterns: Seq[String],
+      resolveSteps: List[WorkflowStep],
+      oses: List[String],
+      java: JavaSpec): WorkflowJob =
+    WorkflowJob(
+      JobId,
+      "Resolve Dependencies",
+      toolSetup ++
+        List(
+          restoreCache(dependencyPatterns),
+          WorkflowStep.Run(listFilesBeforeResolving, name = Some("List cached files"))
+        ) ++
+        resolveSteps.map { step =>
+          step.withCond(
+            Some(step.cond.fold(CacheMissed)(existing => s"$CacheMissed && ($existing)")))
+        } ++
+        List(
+          saveCache(dependencyPatterns),
+          WorkflowStep.Run(packageResolvedFiles, name = Some("Package resolved dependencies")),
+          WorkflowStep.Use(
+            UseRef.Public("actions", "upload-artifact", "v5"),
+            name = Some("Upload resolved dependencies"),
+            params = Map(
+              "name" -> ArtifactName,
+              "path" -> s"$${{ runner.temp }}/sbt-dependencies.tar",
+              "retention-days" -> "1"
+            )
+          )
+        ),
+      sbtStepPreamble = Nil,
+      scalas = Nil,
+      javas = List(java),
+      oses = oses
+    )
 }
