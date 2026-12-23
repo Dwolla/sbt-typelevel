@@ -18,6 +18,7 @@ package org.typelevel.sbt.gha
 
 import sbt.Keys._
 import sbt._
+import sbt.internal.inc.AnalyzingCompiler
 
 import java.nio.file.FileSystems
 import scala.io.Source
@@ -691,6 +692,12 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
     },
     githubWorkflowOSes := Seq("ubuntu-22.04"),
     githubWorkflowDependencyPatterns := Seq("**/*.sbt", "project/build.properties"),
+    githubWorkflowDependenciesJob := false,
+    githubWorkflowDependenciesJobSteps := Seq(
+      WorkflowStep.Sbt(
+        List("+githubWorkflowResolveDependencies"),
+        name = Some("Resolve dependencies"),
+        preamble = false)),
     githubWorkflowTargetBranches := Seq("**"),
     githubWorkflowTargetTags := Seq(),
     githubWorkflowTargetPaths := Paths.None,
@@ -817,24 +824,14 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
         Seq()
       }
     },
-    githubWorkflowGeneratedCacheSteps := Seq(),
+    githubWorkflowGeneratedCacheSteps := {
+      if (githubWorkflowDependenciesJob.value)
+        DependenciesJob.consumerSteps(githubWorkflowDependencyPatterns.value)
+      else
+        Seq()
+    },
     githubWorkflowJobSetup := {
-
-      val autoCrlfOpt = if (githubWorkflowOSes.value.exists(_.contains("windows"))) {
-        List(
-          WorkflowStep.Run(
-            List("git config --global core.autocrlf false"),
-            name = Some("Ignore line ending differences in git"),
-            cond = windowsGuard))
-      } else {
-        Nil
-      }
-
-      autoCrlfOpt :::
-        List(WorkflowStep.CheckoutFull) :::
-        WorkflowStep.SetupSbt ::
-        WorkflowStep.SetupJava(githubWorkflowJavaVersions.value.toList) :::
-        githubWorkflowGeneratedCacheSteps.value.toList
+      toolSetup.value ::: githubWorkflowGeneratedCacheSteps.value.toList
     },
     githubWorkflowGeneratedCI := {
       val uploadStepsOpt =
@@ -863,7 +860,7 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
           timeoutMinutes = githubWorkflowPublishTimeoutMinutes.value
         )).filter(_ => githubWorkflowPublishTargetBranches.value.nonEmpty)
 
-      Seq(
+      val jobs = Seq(
         WorkflowJob(
           "build",
           "Test",
@@ -886,8 +883,45 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
           runsOnExtraLabels = githubWorkflowBuildRunsOnExtraLabels.value.toList,
           timeoutMinutes = githubWorkflowBuildTimeoutMinutes.value
         )) ++ publishJobOpt ++ githubWorkflowAddedJobs.value
+
+      val dependenciesToolSetup = toolSetup.value
+      val dependencyPatterns = githubWorkflowDependencyPatterns.value
+      val resolveSteps = githubWorkflowDependenciesJobSteps.value.toList
+      val dependenciesJava = githubWorkflowJavaVersions.value.head
+
+      if (githubWorkflowDependenciesJob.value)
+        DependenciesJob.addTo(
+          jobs,
+          oses =>
+            DependenciesJob.job(
+              dependenciesToolSetup,
+              dependencyPatterns,
+              resolveSteps,
+              oses,
+              dependenciesJava))
+      else
+        jobs
     }
   )
+
+  private val toolSetup = Def setting {
+    val autoCrlfOpt = if (githubWorkflowOSes.value.exists(_.contains("windows"))) {
+      List(
+        WorkflowStep.Run(
+          List("git config --global core.autocrlf false"),
+          name = Some("Ignore line ending differences in git"),
+          cond = windowsGuard))
+    } else {
+      Nil
+    }
+
+    autoCrlfOpt :::
+      List(WorkflowStep.CheckoutFull) :::
+      WorkflowStep.SetupSbt ::
+      WorkflowStep.SetupJava(
+        githubWorkflowJavaVersions.value.toList,
+        enableCaching = !githubWorkflowDependenciesJob.value)
+  }
 
   private val publicationCond = Def setting {
     val publicationCondPre =
@@ -968,6 +1002,18 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
     },
     githubWorkflowGenerate / aggregate := false,
     githubWorkflowCheck / aggregate := false,
+    githubWorkflowResolveDependencies := {
+      val _ = update.value
+      val log = streams.value.log
+      compilers.value.scalac match {
+        case scalac: AnalyzingCompiler =>
+          scalac.provider.fetchCompiledBridge(scalac.scalaInstance, log)
+        case scalac =>
+          sys.error(
+            s"Can't fetch the compiler bridge of ${scalac.getClass.getName}, which isn't zinc's AnalyzingCompiler")
+      }
+      ()
+    },
     githubWorkflowGenerate := {
       val ciContents = generateCiContents.value
       val includeClean = githubWorkflowIncludeClean.value
