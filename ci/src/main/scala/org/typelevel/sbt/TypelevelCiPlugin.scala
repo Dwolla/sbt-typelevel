@@ -143,29 +143,55 @@ object TypelevelCiPlugin extends AutoPlugin {
       style ++ scalafix ++ test ++ mima ++ doc
     },
     githubWorkflowJavaVersions := Seq(JavaSpec.temurin("8")),
+    githubWorkflowDependenciesJobSteps ++= {
+      val scalafmt =
+        if (tlCiScalafmtCheck.value)
+          List(
+            WorkflowStep.Sbt(
+              List("scalafmtOnly"),
+              name = Some("Download scalafmt"),
+              preamble = false
+            ))
+        else Nil
+
+      val scalafix =
+        if (tlCiScalafixCheck.value)
+          List(
+            WorkflowStep.Sbt(
+              List("+scalafixAll --version"),
+              name = Some("Download scalafix"),
+              preamble = false
+            ))
+        else Nil
+
+      scalafmt ++ scalafix
+    },
     githubWorkflowAddedJobs ++= {
       val ghEventCond = "github.event_name != 'pull_request'"
       val jobCond = s"${tlCiForkCondition.value} && $ghEventCond"
 
       val dependencySubmission =
-        if (tlCiDependencyGraphJob.value)
-          List(
-            WorkflowJob(
-              "dependency-submission",
-              "Submit Dependencies",
-              scalas = Nil,
-              sbtStepPreamble = Nil,
-              javas = List(githubWorkflowJavaVersions.value.head),
-              steps = githubWorkflowJobSetup.value.toList :+
-                WorkflowStep.DependencySubmission(
-                  None,
-                  Some(noPublishModulesIgnore.value.toList),
-                  Some(List("test", "scala-tool", "scala-doc-tool", "test-internal")),
-                  None
-                ),
-              cond = Some(jobCond)
-            ))
-        else Nil
+        if (tlCiDependencyGraphJob.value) {
+          val job = WorkflowJob(
+            "dependency-submission",
+            "Submit Dependencies",
+            scalas = Nil,
+            sbtStepPreamble = Nil,
+            javas = List(githubWorkflowJavaVersions.value.head),
+            steps = githubWorkflowJobSetup.value.toList :+
+              WorkflowStep.DependencySubmission(
+                None,
+                Some(noPublishModulesIgnore.value.toList),
+                Some(List("test", "scala-tool", "scala-doc-tool", "test-internal")),
+                None
+              ),
+            cond = Some(jobCond)
+          )
+
+          if (githubWorkflowDependenciesJob.value)
+            List(job.withOses(githubWorkflowOSes.value.toList.take(1)))
+          else List(job)
+        } else Nil
 
       dependencySubmission
     },

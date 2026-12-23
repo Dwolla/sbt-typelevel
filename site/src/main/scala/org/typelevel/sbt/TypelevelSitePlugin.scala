@@ -215,10 +215,12 @@ object TypelevelSitePlugin extends AutoPlugin {
 
       val extraJava =
         if (!githubWorkflowJavaVersions.value.contains(tlSiteJavaVersion.value))
-          WorkflowStep.SetupJava(List(tlSiteJavaVersion.value))
+          WorkflowStep.SetupJava(
+            List(tlSiteJavaVersion.value),
+            enableCaching = !githubWorkflowDependenciesJob.value)
         else Nil
 
-      WorkflowJob(
+      val job = WorkflowJob(
         "site",
         "Generate Site",
         scalas = List.empty,
@@ -229,6 +231,10 @@ object TypelevelSitePlugin extends AutoPlugin {
           tlSiteGenerate.value ++
           tlSitePublish.value
       )
+
+      if (githubWorkflowDependenciesJob.value)
+        job.withOses(githubWorkflowOSes.value.toList.take(1))
+      else job
     }
   )
 
