@@ -78,7 +78,8 @@ class DependenciesJobSuite extends munit.FunSuite {
     params = Map(
       "name" -> s"sbt-dependencies-$${{ matrix.os }}",
       "path" -> s"$${{ runner.temp }}/sbt-dependencies.tar",
-      "retention-days" -> "1"
+      "retention-days" -> "1",
+      "overwrite" -> "true"
     )
   )
 
@@ -88,7 +89,8 @@ class DependenciesJobSuite extends munit.FunSuite {
       patterns,
       resolveSteps,
       List("ubuntu-22.04", "windows-latest"),
-      JavaSpec.temurin("17")
+      List(JavaSpec.temurin("17"), JavaSpec.temurin("21")),
+      Nil
     )
 
   test(
@@ -174,8 +176,72 @@ class DependenciesJobSuite extends munit.FunSuite {
     assertEquals(j.name, "Resolve Dependencies")
     assertEquals(j.oses, List("ubuntu-22.04", "windows-latest"))
     assertEquals(j.javas, List(JavaSpec.temurin("17")))
+    assertEquals(j.matrixExcs, Nil)
     assertEquals(j.scalas, Nil)
     assertEquals(j.sbtStepPreamble, Nil)
+  }
+
+  private val temurin8 = JavaSpec.temurin("8")
+  private val temurin17 = JavaSpec.temurin("17")
+  private val temurin21 = JavaSpec.temurin("21")
+  private val javas = List(temurin8, temurin17, temurin21)
+
+  private def excluding(pairs: (String, String)*): MatrixExclude =
+    MatrixExclude(Map(pairs: _*))
+
+  test("with no exclusions every OS gets the first Java") {
+    assertEquals(
+      List("ubuntu-22.04", "macos-latest").map(DependenciesJob.javaFor(_, javas, Nil)),
+      List(temurin8, temurin8))
+  }
+
+  test("an OS whose first Java is excluded gets the next Java the build runs there") {
+    val exclusions = List(
+      excluding("java" -> temurin8.render, "os" -> "macos-latest"),
+      excluding("java" -> temurin17.render, "os" -> "windows-2022")
+    )
+    assertEquals(
+      List("ubuntu-22.04", "macos-latest", "windows-2022").map(
+        DependenciesJob.javaFor(_, javas, exclusions)),
+      List(temurin8, temurin17, temurin8)
+    )
+  }
+
+  test("an exclusion that also names another matrix key doesn't count") {
+    val exclusions =
+      List(excluding("java" -> temurin8.render, "os" -> "macos-latest", "scala" -> "2.13"))
+    assertEquals(DependenciesJob.javaFor("macos-latest", javas, exclusions), temurin8)
+  }
+
+  test("an OS that excludes every Java falls back to the first Java") {
+    val exclusions = javas.map(java => excluding("java" -> java.render, "os" -> "macos-latest"))
+    assertEquals(DependenciesJob.javaFor("macos-latest", javas, exclusions), temurin8)
+  }
+
+  test("each OS gets exactly one leg, on its own Java") {
+    val oses = List("ubuntu-22.04", "macos-latest", "windows-2022")
+    val j = DependenciesJob.job(
+      Nil,
+      patterns,
+      Nil,
+      oses,
+      javas,
+      List(excluding("java" -> temurin8.render, "os" -> "macos-latest")))
+    val legs = for {
+      os <- j.oses
+      java <- j.javas
+      leg = Map("os" -> os, "java" -> java.render)
+      if !j.matrixExcs.exists(_.matching.toSet.subsetOf(leg.toSet))
+    } yield (os, java)
+    assertEquals(j.javas, List(temurin8, temurin17))
+    assertEquals(
+      legs,
+      List(
+        ("ubuntu-22.04", temurin8),
+        ("macos-latest", temurin17),
+        ("windows-2022", temurin8)
+      )
+    )
   }
 
   private def consumer(id: String, oses: List[String]): WorkflowJob =

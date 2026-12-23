@@ -888,7 +888,8 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
       val dependenciesJobSetup = DependenciesJob
         .withoutConsumerSteps(githubWorkflowJobSetup.value.toList, dependencyPatterns)
       val resolveSteps = githubWorkflowDependenciesJobSteps.value.toList
-      val dependenciesJava = githubWorkflowJavaVersions.value.head
+      val javas = githubWorkflowJavaVersions.value.toList
+      val exclusions = githubWorkflowBuildMatrixExclusions.value.toList
 
       if (githubWorkflowDependenciesJob.value)
         DependenciesJob.addTo(
@@ -899,7 +900,8 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
               dependencyPatterns,
               resolveSteps,
               oses,
-              dependenciesJava))
+              javas,
+              exclusions))
       else
         jobs
     }

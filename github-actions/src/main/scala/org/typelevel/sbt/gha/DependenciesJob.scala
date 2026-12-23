@@ -87,7 +87,7 @@ private[gha] object DependenciesJob {
       s"""$ListFiles > "$$RUNNER_TEMP/sbt-dependencies-after"""",
       """LC_ALL=C comm -13 "$RUNNER_TEMP/sbt-dependencies-before" "$RUNNER_TEMP/sbt-dependencies-after" > "$RUNNER_TEMP/sbt-dependencies-files"""",
       """tar -cf - -T "$RUNNER_TEMP/sbt-dependencies-files" > "$RUNNER_TEMP/sbt-dependencies.tar"""",
-      """echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files") files resolved by this job""""
+      """echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files" | tr -d ' ') files resolved by this job""""
     )
 
   val unpackResolvedFiles: List[String] =
@@ -111,12 +111,29 @@ private[gha] object DependenciesJob {
       dependencyPatterns: Seq[String]): List[WorkflowStep] =
     jobSetup.filterNot(consumerSteps(dependencyPatterns).contains)
 
+  def javaFor(os: String, javas: List[JavaSpec], exclusions: List[MatrixExclude]): JavaSpec = {
+    def excluded(java: JavaSpec): Boolean = {
+      val leg = Map("os" -> os, "java" -> java.render)
+      exclusions.exists(_.matching.forall { case (key, value) => leg.get(key).contains(value) })
+    }
+    javas.find(java => !excluded(java)).getOrElse(javas.head)
+  }
+
   def job(
       toolSetup: List[WorkflowStep],
       dependencyPatterns: Seq[String],
       resolveSteps: List[WorkflowStep],
       oses: List[String],
-      java: JavaSpec): WorkflowJob =
+      javas: List[JavaSpec],
+      exclusions: List[MatrixExclude]): WorkflowJob = {
+    val legs = oses.map(os => os -> javaFor(os, javas, exclusions))
+    val legJavas = javas.filter(java => legs.exists(_._2 == java))
+    val otherLegs = for {
+      (os, legJava) <- legs
+      java <- legJavas
+      if java != legJava
+    } yield MatrixExclude(Map("java" -> java.render, "os" -> os))
+
     WorkflowJob(
       JobId,
       "Resolve Dependencies",
@@ -138,15 +155,18 @@ private[gha] object DependenciesJob {
             params = Map(
               "name" -> ArtifactName,
               "path" -> s"$${{ runner.temp }}/sbt-dependencies.tar",
-              "retention-days" -> "1"
+              "retention-days" -> "1",
+              "overwrite" -> "true"
             )
           )
         ),
       sbtStepPreamble = Nil,
       scalas = Nil,
-      javas = List(java),
-      oses = oses
+      javas = legJavas,
+      oses = oses,
+      matrixExcs = otherLegs
     )
+  }
 
   def addTo(
       jobs: Seq[WorkflowJob],

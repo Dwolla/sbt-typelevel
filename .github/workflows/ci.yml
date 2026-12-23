@@ -42,7 +42,14 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-22.04, macos-latest, windows-2022]
-        java: [temurin@8]
+        java: [temurin@8, temurin@17]
+        exclude:
+          - java: temurin@17
+            os: ubuntu-22.04
+          - java: temurin@8
+            os: macos-latest
+          - java: temurin@17
+            os: windows-2022
     runs-on: ${{ matrix.os }}
     steps:
       - name: Ignore line ending differences in git
@@ -172,7 +179,7 @@ jobs:
           find .cache/coursier Library/Caches/Coursier AppData/Local/Coursier/Cache .ivy2/cache .sbt \( -type f -o -type l \) ! -name '*.lock' ! -name 'ivydata-*.properties' | LC_ALL=C sort > "$RUNNER_TEMP/sbt-dependencies-after"
           LC_ALL=C comm -13 "$RUNNER_TEMP/sbt-dependencies-before" "$RUNNER_TEMP/sbt-dependencies-after" > "$RUNNER_TEMP/sbt-dependencies-files"
           tar -cf - -T "$RUNNER_TEMP/sbt-dependencies-files" > "$RUNNER_TEMP/sbt-dependencies.tar"
-          echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files") files resolved by this job"
+          echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files" | tr -d ' ') files resolved by this job"
 
       - name: Upload resolved dependencies
         uses: actions/upload-artifact@v5
@@ -180,6 +187,7 @@ jobs:
           name: sbt-dependencies-${{ matrix.os }}
           path: ${{ runner.temp }}/sbt-dependencies.tar
           retention-days: 1
+          overwrite: true
 
   build:
     name: Test
