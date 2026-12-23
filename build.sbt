@@ -28,6 +28,7 @@ ThisBuild / githubWorkflowJavaVersions ++= Seq(
 val macOS = "macos-latest"
 
 ThisBuild / githubWorkflowOSes ++= Seq(macOS, "windows-2022")
+ThisBuild / githubWorkflowDependenciesJob := true
 
 ThisBuild / githubWorkflowBuildMatrixExclusions ++= {
   val exclusions = for {

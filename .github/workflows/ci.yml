@@ -37,8 +37,153 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependencies:
+    name: Resolve Dependencies
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-2022]
+        java: [temurin@8]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Ignore line ending differences in git
+        if: contains(runner.os, 'windows')
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout current branch (full)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup sbt
+        uses: sbt/setup-sbt@v1
+
+      - name: Setup Java (temurin@8)
+        id: setup-java-temurin-8
+        if: matrix.java == 'temurin@8'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 8
+
+      - name: Setup Java (temurin@11)
+        id: setup-java-temurin-11
+        if: matrix.java == 'temurin@11'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 11
+
+      - name: Setup Java (temurin@17)
+        id: setup-java-temurin-17
+        if: matrix.java == 'temurin@17'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup GraalVM (graal_22.3.2@11)
+        id: setup-graalvm-22_3_2-11
+        if: matrix.java == 'graal_22.3.2@11'
+        uses: graalvm/setup-graalvm@v1
+        with:
+          version: 22.3.2
+          java-version: 11
+
+      - name: Setup Java (graalvm@21)
+        id: setup-java-graalvm-21
+        if: matrix.java == 'graalvm@21'
+        uses: actions/setup-java@v5
+        with:
+          distribution: graalvm
+          java-version: 21
+
+      - name: Setup Java (corretto@17)
+        id: setup-java-corretto-17
+        if: matrix.java == 'corretto@17'
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Setup Java (semeru@17)
+        id: setup-java-semeru-17
+        if: matrix.java == 'semeru@17'
+        uses: actions/setup-java@v5
+        with:
+          distribution: semeru
+          java-version: 17
+
+      - name: Restore sbt dependencies
+        id: sbt-dependency-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+          restore-keys: sbt-dependencies-${{ matrix.os }}-
+
+      - name: List cached files
+        shell: bash
+        run: |
+          cd "$HOME"
+          mkdir -p .cache/coursier Library/Caches/Coursier AppData/Local/Coursier/Cache .ivy2/cache .sbt
+          find .cache/coursier Library/Caches/Coursier AppData/Local/Coursier/Cache .ivy2/cache .sbt \( -type f -o -type l \) ! -name '*.lock' ! -name 'ivydata-*.properties' | LC_ALL=C sort > "$RUNNER_TEMP/sbt-dependencies-before"
+
+      - name: Resolve dependencies
+        if: steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sbt +githubWorkflowResolveDependencies
+
+      - name: Download scalafmt
+        if: steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sbt scalafmtOnly
+
+      - name: Download scalafix
+        if: steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sbt '+scalafixAll --version'
+
+      - name: Save sbt dependencies
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+
+      - name: Package resolved dependencies
+        shell: bash
+        run: |
+          cd "$HOME"
+          find .cache/coursier Library/Caches/Coursier AppData/Local/Coursier/Cache .ivy2/cache .sbt \( -type f -o -type l \) ! -name '*.lock' ! -name 'ivydata-*.properties' | LC_ALL=C sort > "$RUNNER_TEMP/sbt-dependencies-after"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/sbt-dependencies-before" "$RUNNER_TEMP/sbt-dependencies-after" > "$RUNNER_TEMP/sbt-dependencies-files"
+          tar -cf - -T "$RUNNER_TEMP/sbt-dependencies-files" > "$RUNNER_TEMP/sbt-dependencies.tar"
+          echo "Packaged $(wc -l < "$RUNNER_TEMP/sbt-dependencies-files") files resolved by this job"
+
+      - name: Upload resolved dependencies
+        uses: actions/upload-artifact@v5
+        with:
+          name: sbt-dependencies-${{ matrix.os }}
+          path: ${{ runner.temp }}/sbt-dependencies.tar
+          retention-days: 1
+
   build:
     name: Test
+    needs: [dependencies]
     strategy:
       matrix:
         os: [ubuntu-22.04, macos-latest, windows-2022]
@@ -100,12 +245,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 8
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@8' && steps.setup-java-temurin-8.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup Java (temurin@11)
         id: setup-java-temurin-11
@@ -114,12 +253,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@11' && steps.setup-java-temurin-11.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup Java (temurin@17)
         id: setup-java-temurin-17
@@ -128,12 +261,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@17' && steps.setup-java-temurin-17.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup GraalVM (graal_22.3.2@11)
         id: setup-graalvm-22_3_2-11
@@ -142,12 +269,6 @@ jobs:
         with:
           version: 22.3.2
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graal_22.3.2@11' && steps.setup-graalvm-22_3_2-11.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup Java (graalvm@21)
         id: setup-java-graalvm-21
@@ -156,12 +277,6 @@ jobs:
         with:
           distribution: graalvm
           java-version: 21
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graalvm@21' && steps.setup-java-graalvm-21.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup Java (corretto@17)
         id: setup-java-corretto-17
@@ -170,12 +285,6 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'corretto@17' && steps.setup-java-corretto-17.outputs.cache-hit == 'false'
-        shell: bash
-        run: sbt +update
 
       - name: Setup Java (semeru@17)
         id: setup-java-semeru-17
@@ -184,12 +293,31 @@ jobs:
         with:
           distribution: semeru
           java-version: 17
-          cache: sbt
 
-      - name: sbt update
-        if: matrix.java == 'semeru@17' && steps.setup-java-semeru-17.outputs.cache-hit == 'false'
+      - name: Restore sbt dependencies
+        id: sbt-dependency-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+          restore-keys: sbt-dependencies-${{ matrix.os }}-
+
+      - id: download-sbt-dependencies
+        uses: actions/download-artifact@v6
+        with:
+          name: sbt-dependencies-${{ matrix.os }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack resolved dependencies
         shell: bash
-        run: sbt +update
+        run: tar -xf - -C "$HOME" < "$RUNNER_TEMP/sbt-dependencies.tar"
 
       - name: Check that workflows are up to date
         shell: bash
@@ -246,7 +374,7 @@ jobs:
 
   publish:
     name: Publish Artifacts
-    needs: [build, validate-steward]
+    needs: [build, validate-steward, dependencies]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     strategy:
       matrix:
@@ -274,11 +402,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 8
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@8' && steps.setup-java-temurin-8.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@11)
         id: setup-java-temurin-11
@@ -287,11 +410,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@11' && steps.setup-java-temurin-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@17)
         id: setup-java-temurin-17
@@ -300,11 +418,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@17' && steps.setup-java-temurin-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup GraalVM (graal_22.3.2@11)
         id: setup-graalvm-22_3_2-11
@@ -313,11 +426,6 @@ jobs:
         with:
           version: 22.3.2
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graal_22.3.2@11' && steps.setup-graalvm-22_3_2-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (graalvm@21)
         id: setup-java-graalvm-21
@@ -326,11 +434,6 @@ jobs:
         with:
           distribution: graalvm
           java-version: 21
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graalvm@21' && steps.setup-java-graalvm-21.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (corretto@17)
         id: setup-java-corretto-17
@@ -339,11 +442,6 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'corretto@17' && steps.setup-java-corretto-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (semeru@17)
         id: setup-java-semeru-17
@@ -352,11 +450,30 @@ jobs:
         with:
           distribution: semeru
           java-version: 17
-          cache: sbt
 
-      - name: sbt update
-        if: matrix.java == 'semeru@17' && steps.setup-java-semeru-17.outputs.cache-hit == 'false'
-        run: sbt +update
+      - name: Restore sbt dependencies
+        id: sbt-dependency-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+          restore-keys: sbt-dependencies-${{ matrix.os }}-
+
+      - id: download-sbt-dependencies
+        uses: actions/download-artifact@v6
+        with:
+          name: sbt-dependencies-${{ matrix.os }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack resolved dependencies
+        run: tar -xf - -C "$HOME" < "$RUNNER_TEMP/sbt-dependencies.tar"
 
       - name: Download target directories (2.12, sbt-typelevelJVM)
         uses: actions/download-artifact@v6
@@ -394,6 +511,7 @@ jobs:
 
   dependency-submission:
     name: Submit Dependencies
+    needs: [dependencies]
     if: github.event.repository.fork == false && github.event_name != 'pull_request'
     strategy:
       matrix:
@@ -420,11 +538,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 8
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@8' && steps.setup-java-temurin-8.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@11)
         id: setup-java-temurin-11
@@ -433,11 +546,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@11' && steps.setup-java-temurin-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@17)
         id: setup-java-temurin-17
@@ -446,11 +554,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@17' && steps.setup-java-temurin-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup GraalVM (graal_22.3.2@11)
         id: setup-graalvm-22_3_2-11
@@ -459,11 +562,6 @@ jobs:
         with:
           version: 22.3.2
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graal_22.3.2@11' && steps.setup-graalvm-22_3_2-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (graalvm@21)
         id: setup-java-graalvm-21
@@ -472,11 +570,6 @@ jobs:
         with:
           distribution: graalvm
           java-version: 21
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graalvm@21' && steps.setup-java-graalvm-21.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (corretto@17)
         id: setup-java-corretto-17
@@ -485,11 +578,6 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'corretto@17' && steps.setup-java-corretto-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (semeru@17)
         id: setup-java-semeru-17
@@ -498,11 +586,30 @@ jobs:
         with:
           distribution: semeru
           java-version: 17
-          cache: sbt
 
-      - name: sbt update
-        if: matrix.java == 'semeru@17' && steps.setup-java-semeru-17.outputs.cache-hit == 'false'
-        run: sbt +update
+      - name: Restore sbt dependencies
+        id: sbt-dependency-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+          restore-keys: sbt-dependencies-${{ matrix.os }}-
+
+      - id: download-sbt-dependencies
+        uses: actions/download-artifact@v6
+        with:
+          name: sbt-dependencies-${{ matrix.os }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack resolved dependencies
+        run: tar -xf - -C "$HOME" < "$RUNNER_TEMP/sbt-dependencies.tar"
 
       - name: Submit Dependencies
         uses: scalacenter/sbt-dependency-submission@v2
@@ -537,6 +644,7 @@ jobs:
 
   site:
     name: Generate Site
+    needs: [dependencies]
     strategy:
       matrix:
         os: [ubuntu-22.04]
@@ -562,11 +670,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 8
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@8' && steps.setup-java-temurin-8.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@11)
         id: setup-java-temurin-11
@@ -575,11 +678,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@11' && steps.setup-java-temurin-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (temurin@17)
         id: setup-java-temurin-17
@@ -588,11 +686,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'temurin@17' && steps.setup-java-temurin-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup GraalVM (graal_22.3.2@11)
         id: setup-graalvm-22_3_2-11
@@ -601,11 +694,6 @@ jobs:
         with:
           version: 22.3.2
           java-version: 11
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graal_22.3.2@11' && steps.setup-graalvm-22_3_2-11.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (graalvm@21)
         id: setup-java-graalvm-21
@@ -614,11 +702,6 @@ jobs:
         with:
           distribution: graalvm
           java-version: 21
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'graalvm@21' && steps.setup-java-graalvm-21.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (corretto@17)
         id: setup-java-corretto-17
@@ -627,11 +710,6 @@ jobs:
         with:
           distribution: corretto
           java-version: 17
-          cache: sbt
-
-      - name: sbt update
-        if: matrix.java == 'corretto@17' && steps.setup-java-corretto-17.outputs.cache-hit == 'false'
-        run: sbt +update
 
       - name: Setup Java (semeru@17)
         id: setup-java-semeru-17
@@ -640,11 +718,30 @@ jobs:
         with:
           distribution: semeru
           java-version: 17
-          cache: sbt
 
-      - name: sbt update
-        if: matrix.java == 'semeru@17' && steps.setup-java-semeru-17.outputs.cache-hit == 'false'
-        run: sbt +update
+      - name: Restore sbt dependencies
+        id: sbt-dependency-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/Library/Caches/Coursier
+            ~/AppData/Local/Coursier/Cache
+            ~/.ivy2/cache
+            ~/.sbt
+            !~/.sbt/*.lock
+            !**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+          restore-keys: sbt-dependencies-${{ matrix.os }}-
+
+      - id: download-sbt-dependencies
+        uses: actions/download-artifact@v6
+        with:
+          name: sbt-dependencies-${{ matrix.os }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack resolved dependencies
+        run: tar -xf - -C "$HOME" < "$RUNNER_TEMP/sbt-dependencies.tar"
 
       - name: Generate site
         run: sbt docs/tlSite
