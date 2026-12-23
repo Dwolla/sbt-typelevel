@@ -696,7 +696,7 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
       "**/project/build.properties",
       "**/project/**.scala",
       "**/project/**.sbt"),
-    githubWorkflowDependenciesJob := false,
+    githubWorkflowDependenciesJob := true,
     githubWorkflowDependenciesJobSteps := Seq(
       WorkflowStep.Sbt(
         List("+githubWorkflowResolveDependencies"),
