@@ -691,7 +691,11 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
         scalas
     },
     githubWorkflowOSes := Seq("ubuntu-22.04"),
-    githubWorkflowDependencyPatterns := Seq("**/*.sbt", "project/build.properties"),
+    githubWorkflowDependencyPatterns := Seq(
+      "**/*.sbt",
+      "**/project/build.properties",
+      "**/project/**.scala",
+      "**/project/**.sbt"),
     githubWorkflowDependenciesJob := false,
     githubWorkflowDependenciesJobSteps := Seq(
       WorkflowStep.Sbt(

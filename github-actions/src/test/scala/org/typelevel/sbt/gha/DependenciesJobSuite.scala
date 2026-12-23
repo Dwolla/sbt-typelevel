@@ -18,7 +18,8 @@ package org.typelevel.sbt.gha
 
 class DependenciesJobSuite extends munit.FunSuite {
 
-  private val patterns = Seq("**/*.sbt", "project/build.properties")
+  private val patterns =
+    Seq("**/*.sbt", "**/project/build.properties", "**/project/**.scala", "**/project/**.sbt")
 
   private val cachePath = List(
     "~/.cache/coursier",
@@ -27,13 +28,13 @@ class DependenciesJobSuite extends munit.FunSuite {
     "~/.ivy2/cache",
     "~/.sbt",
     "!~/.sbt/*.lock",
-    "!**/ivydata-*.properties"
+    "!~/**/ivydata-*.properties"
   ).mkString("\n")
 
   test("cache key is per matrix OS and hashes the dependency patterns") {
     assertEquals(
       DependenciesJob.cacheKey(patterns),
-      s"sbt-dependencies-$${{ matrix.os }}-$${{ hashFiles('**/*.sbt', 'project/build.properties') }}"
+      s"sbt-dependencies-$${{ matrix.os }}-$${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}"
     )
   }
 
@@ -149,6 +150,7 @@ class DependenciesJobSuite extends munit.FunSuite {
         DependenciesJob.restoreCache(patterns),
         WorkflowStep.Use(
           UseRef.Public("actions", "download-artifact", "v6"),
+          name = Some("Download resolved dependencies"),
           id = Some("download-sbt-dependencies"),
           params = Map(
             "name" -> s"sbt-dependencies-$${{ matrix.os }}",
@@ -179,6 +181,10 @@ class DependenciesJobSuite extends munit.FunSuite {
     assertEquals(j.matrixExcs, Nil)
     assertEquals(j.scalas, Nil)
     assertEquals(j.sbtStepPreamble, Nil)
+  }
+
+  test("one OS failing to resolve doesn't cancel the other OSes") {
+    assertEquals(job(Nil).matrixFailFast, Some(false))
   }
 
   private val temurin8 = JavaSpec.temurin("8")

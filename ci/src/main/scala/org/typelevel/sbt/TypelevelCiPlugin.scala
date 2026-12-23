@@ -143,6 +143,9 @@ object TypelevelCiPlugin extends AutoPlugin {
       style ++ scalafix ++ test ++ mima ++ doc
     },
     githubWorkflowJavaVersions := Seq(JavaSpec.temurin("8")),
+    githubWorkflowDependencyPatterns ++=
+      List(".scalafmt.conf").filter(_ => tlCiScalafmtCheck.value) ++
+        List(".scalafix.conf").filter(_ => tlCiScalafixCheck.value),
     githubWorkflowDependenciesJobSteps ++= {
       val scalafmt =
         if (tlCiScalafmtCheck.value)

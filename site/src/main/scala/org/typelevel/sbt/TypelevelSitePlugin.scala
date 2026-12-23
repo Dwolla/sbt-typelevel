@@ -235,7 +235,11 @@ object TypelevelSitePlugin extends AutoPlugin {
       if (githubWorkflowDependenciesJob.value)
         job.withOses(githubWorkflowOSes.value.toList.take(1))
       else job
-    }
+    },
+    ThisBuild / githubWorkflowDependenciesJobSteps += WorkflowStep.Sbt(
+      List(s"+${thisProject.value.id}/githubWorkflowResolveDependencies"),
+      name = Some("Resolve site dependencies"),
+      preamble = false)
   )
 
   private def previewTask = Def

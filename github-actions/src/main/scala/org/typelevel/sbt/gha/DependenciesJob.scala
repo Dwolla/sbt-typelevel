@@ -35,7 +35,7 @@ private[gha] object DependenciesJob {
   private val KeyPrefix = s"sbt-dependencies-$${{ matrix.os }}-"
 
   private val CachePaths: String =
-    (CacheDirectories.map("~/" + _) ++ List("!~/.sbt/*.lock", "!**/ivydata-*.properties"))
+    (CacheDirectories.map("~/" + _) ++ List("!~/.sbt/*.lock", "!~/**/ivydata-*.properties"))
       .mkString("\n")
 
   private val SaveCondition: String =
@@ -100,6 +100,7 @@ private[gha] object DependenciesJob {
       restoreCache(dependencyPatterns),
       WorkflowStep.Use(
         UseRef.Public("actions", "download-artifact", "v6"),
+        name = Some("Download resolved dependencies"),
         id = Some(DownloadStepId),
         params = Map("name" -> ArtifactName, "path" -> s"$${{ runner.temp }}")
       ),
@@ -164,6 +165,7 @@ private[gha] object DependenciesJob {
       scalas = Nil,
       javas = legJavas,
       oses = oses,
+      matrixFailFast = Some(false),
       matrixExcs = otherLegs
     )
   }

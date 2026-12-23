@@ -40,6 +40,7 @@ jobs:
   dependencies:
     name: Resolve Dependencies
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-22.04, macos-latest, windows-2022]
         java: [temurin@8, temurin@17]
@@ -132,8 +133,8 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
           restore-keys: sbt-dependencies-${{ matrix.os }}-
 
       - name: List cached files
@@ -158,6 +159,11 @@ jobs:
         shell: bash
         run: sbt '+scalafixAll --version'
 
+      - name: Resolve site dependencies
+        if: steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sbt +docs/githubWorkflowResolveDependencies
+
       - name: Save sbt dependencies
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sbt-dependency-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -169,8 +175,8 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
 
       - name: Package resolved dependencies
         shell: bash
@@ -313,11 +319,12 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
           restore-keys: sbt-dependencies-${{ matrix.os }}-
 
-      - id: download-sbt-dependencies
+      - name: Download resolved dependencies
+        id: download-sbt-dependencies
         uses: actions/download-artifact@v6
         with:
           name: sbt-dependencies-${{ matrix.os }}
@@ -470,11 +477,12 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
           restore-keys: sbt-dependencies-${{ matrix.os }}-
 
-      - id: download-sbt-dependencies
+      - name: Download resolved dependencies
+        id: download-sbt-dependencies
         uses: actions/download-artifact@v6
         with:
           name: sbt-dependencies-${{ matrix.os }}
@@ -606,11 +614,12 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
           restore-keys: sbt-dependencies-${{ matrix.os }}-
 
-      - id: download-sbt-dependencies
+      - name: Download resolved dependencies
+        id: download-sbt-dependencies
         uses: actions/download-artifact@v6
         with:
           name: sbt-dependencies-${{ matrix.os }}
@@ -738,11 +747,12 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
             !~/.sbt/*.lock
-            !**/ivydata-*.properties
-          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', 'project/build.properties') }}
+            !~/**/ivydata-*.properties
+          key: sbt-dependencies-${{ matrix.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', '.scalafmt.conf', '.scalafix.conf') }}
           restore-keys: sbt-dependencies-${{ matrix.os }}-
 
-      - id: download-sbt-dependencies
+      - name: Download resolved dependencies
+        id: download-sbt-dependencies
         uses: actions/download-artifact@v6
         with:
           name: sbt-dependencies-${{ matrix.os }}

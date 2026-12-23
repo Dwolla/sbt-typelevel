@@ -90,7 +90,7 @@ trait GenerativeKeys {
     settingKey[Seq[String]]("A list of OS names (default: [ubuntu-22.04])")
 
   lazy val githubWorkflowDependencyPatterns = settingKey[Seq[String]](
-    "A list of file globes within the project which affect dependency information (default: [**/*.sbt, project/build.properties])")
+    "A list of file globes within the project which affect dependency information (default: [**/*.sbt, **/project/build.properties, **/project/**.scala, **/project/**.sbt])")
   lazy val githubWorkflowTargetBranches = settingKey[Seq[String]](
     "A list of branch patterns on which to trigger push and PR builds (default: [*])")
   lazy val githubWorkflowTargetTags = settingKey[Seq[String]](
