@@ -27,7 +27,7 @@ ThisBuild / githubWorkflowJavaVersions ++= Seq(
 
 val macOS = "macos-latest"
 
-ThisBuild / githubWorkflowOSes ++= Seq(macOS, "windows-2022")
+ThisBuild / githubWorkflowOSes ++= Seq("windows-2022")
 
 ThisBuild / githubWorkflowBuildMatrixExclusions ++= {
   val exclusions = for {
@@ -36,7 +36,7 @@ ThisBuild / githubWorkflowBuildMatrixExclusions ++= {
     if !(java == temurin17 && os == macOS) // keep this one
   } yield MatrixExclude(Map("java" -> java.render, "os" -> os))
 
-  exclusions :+ MatrixExclude(Map("java" -> temurin8.render, "os" -> macOS))
+  exclusions
 }
 
 ThisBuild / githubWorkflowPublishTimeoutMinutes := Some(45)

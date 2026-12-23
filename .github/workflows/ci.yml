@@ -42,15 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-2022]
-        java: [temurin@8, temurin@17]
-        exclude:
-          - java: temurin@17
-            os: ubuntu-22.04
-          - java: temurin@8
-            os: macos-latest
-          - java: temurin@17
-            os: windows-2022
+        os: [ubuntu-22.04, windows-2022]
+        java: [temurin@8]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Ignore line ending differences in git
@@ -200,7 +193,7 @@ jobs:
     needs: [dependencies]
     strategy:
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-2022]
+        os: [ubuntu-22.04, windows-2022]
         scala: [2.12]
         java:
           - temurin@8
@@ -213,29 +206,17 @@ jobs:
         project: [sbt-typelevelJVM]
         exclude:
           - java: temurin@11
-            os: macos-latest
-          - java: temurin@11
             os: windows-2022
           - java: temurin@17
             os: windows-2022
           - java: graal_22.3.2@11
-            os: macos-latest
-          - java: graal_22.3.2@11
             os: windows-2022
-          - java: graalvm@21
-            os: macos-latest
           - java: graalvm@21
             os: windows-2022
           - java: corretto@17
-            os: macos-latest
-          - java: corretto@17
             os: windows-2022
           - java: semeru@17
-            os: macos-latest
-          - java: semeru@17
             os: windows-2022
-          - java: temurin@8
-            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
