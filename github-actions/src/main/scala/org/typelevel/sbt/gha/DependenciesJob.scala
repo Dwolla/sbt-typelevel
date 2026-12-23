@@ -106,6 +106,11 @@ private[gha] object DependenciesJob {
       WorkflowStep.Run(unpackResolvedFiles, name = Some("Unpack resolved dependencies"))
     )
 
+  def withoutConsumerSteps(
+      jobSetup: List[WorkflowStep],
+      dependencyPatterns: Seq[String]): List[WorkflowStep] =
+    jobSetup.filterNot(consumerSteps(dependencyPatterns).contains)
+
   def job(
       toolSetup: List[WorkflowStep],
       dependencyPatterns: Seq[String],

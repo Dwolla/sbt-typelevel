@@ -159,6 +159,15 @@ class DependenciesJobSuite extends munit.FunSuite {
     )
   }
 
+  test("the job's setup is the user's job setup without the consumer steps") {
+    val userStep = WorkflowStep.Run(List("echo before"), name = Some("Before"))
+    val userStep2 = WorkflowStep.Run(List("echo after"), name = Some("After"))
+    val jobSetup = (userStep :: DependenciesJob.consumerSteps(patterns)) :+ userStep2
+    assertEquals(
+      DependenciesJob.withoutConsumerSteps(jobSetup, patterns),
+      List(userStep, userStep2))
+  }
+
   test("the job has one leg per OS, the first Java, no Scala axis, and no preamble") {
     val j = job(Nil)
     assertEquals(j.id, "dependencies")

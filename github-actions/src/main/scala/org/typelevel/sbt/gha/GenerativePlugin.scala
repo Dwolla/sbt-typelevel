@@ -884,8 +884,9 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
           timeoutMinutes = githubWorkflowBuildTimeoutMinutes.value
         )) ++ publishJobOpt ++ githubWorkflowAddedJobs.value
 
-      val dependenciesToolSetup = toolSetup.value
       val dependencyPatterns = githubWorkflowDependencyPatterns.value
+      val dependenciesJobSetup = DependenciesJob
+        .withoutConsumerSteps(githubWorkflowJobSetup.value.toList, dependencyPatterns)
       val resolveSteps = githubWorkflowDependenciesJobSteps.value.toList
       val dependenciesJava = githubWorkflowJavaVersions.value.head
 
@@ -894,7 +895,7 @@ ${indent(jobs.map(compileJob(_, sbt)).mkString("\n\n"), 1)}
           jobs,
           oses =>
             DependenciesJob.job(
-              dependenciesToolSetup,
+              dependenciesJobSetup,
               dependencyPatterns,
               resolveSteps,
               oses,
