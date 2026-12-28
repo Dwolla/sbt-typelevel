@@ -165,7 +165,7 @@ jobs:
         run: sbt +docs/githubWorkflowResolveDependencies
 
       - name: Save sbt dependencies
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sbt-dependency-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && !startsWith(github.ref, 'refs/heads/update/') && steps.sbt-dependency-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |

@@ -40,7 +40,8 @@ private[gha] object DependenciesJob {
 
   private val SaveCondition: String =
     "github.event_name == 'push' && " +
-      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && " +
+      "startsWith(github.ref, 'refs/heads/') && " +
+      "!startsWith(github.ref, 'refs/heads/update/') && " +
       CacheMissed
 
   def cacheKey(dependencyPatterns: Seq[String]): String =

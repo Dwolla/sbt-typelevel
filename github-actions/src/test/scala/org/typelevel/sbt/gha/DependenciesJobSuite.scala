@@ -55,7 +55,8 @@ class DependenciesJobSuite extends munit.FunSuite {
     }
   }
 
-  test("only a push to the default branch saves the cache, and only after a miss") {
+  test(
+    "a push to any branch but a Scala Steward update branch saves the cache, and only after a miss") {
     DependenciesJob.saveCache(patterns) match {
       case use: WorkflowStep.Use =>
         assertEquals(use.ref, UseRef.Public("actions", "cache/save", "v6"))
@@ -66,7 +67,7 @@ class DependenciesJobSuite extends munit.FunSuite {
         assertEquals(
           use.cond,
           Some(
-            "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sbt-dependency-cache.outputs.cache-hit != 'true'"
+            "github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && !startsWith(github.ref, 'refs/heads/update/') && steps.sbt-dependency-cache.outputs.cache-hit != 'true'"
           )
         )
       case other => fail(s"expected a Use step, got $other")
